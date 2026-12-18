@@ -7,6 +7,116 @@ async function load(url, ms) {
   if (!r.ok) throw Error(r.status);
   return r.json();
 }
+function extractBusinesses(html) {
+  const marker = html.indexOf('class="state-view"');
+  if (marker < 0) throw Error("missing data");
+  const start = html.indexOf(">", marker) + 1,
+    end = html.indexOf("</script>", start);
+  const state = JSON.parse(html.slice(start, end));
+  const items = state.stack?.findLast((x) => Array.isArray(x.results?.items))
+    ?.results.items;
+  if (!items) throw Error("missing results");
+  return items
+    .filter(
+      (x) =>
+        x.type === "business" &&
+        /^\d+$/.test(x.id) &&
+        x.title &&
+        !["closed_permanently", "permanent-closed"].includes(x.status),
+    )
+    .map((x) => {
+      const social =
+        x.socialLinks?.filter((s) => /^https?:/.test(s.href)) || [];
+      let site = x.urls?.find(
+        (url) => typeof url === "string" && /^https?:/.test(url),
+      );
+      if (site)
+        try {
+          const clean = new URL(site);
+          for (const param of [...clean.searchParams.keys()])
+            if (/^(utm_|yclid$|ysclid$)/i.test(param))
+              clean.searchParams.delete(param);
+          site = clean.href;
+        } catch {
+          site = undefined;
+        }
+      const [lon, lat] = x.coordinates || [];
+      const tags = {
+        name: x.title,
+        phone: x.phones?.find((p) => p.value)?.value,
+        website: site,
+        social:
+          social.find((s) =>
+            ["telegram", "vkontakte", "whatsapp"].includes(s.type),
+          )?.href || social[0]?.href,
+      };
+      return {
+        id: String(x.id),
+        type: "ya",
+        tags,
+        address: x.address,
+        lat,
+        lon,
+        link: "https://yandex.ru/maps/org/" + x.id + "/",
+        rating: Number(x.ratingData?.ratingValue?.toFixed(1)) || 0,
+        reviews: x.ratingData?.reviewCount || 0,
+      };
+    });
+}
+async function fromYandex(city, term, center, sector) {
+  const search = new URL("https://yandex.ru/maps/");
+  search.searchParams.set("lang", "ru_RU");
+  search.searchParams.set("text", sector && center ? term : city + " " + term);
+  if (center) {
+    const { lon, lat, dx, dy } = center;
+    const [east, north] = [
+      [0, 0],
+      [0, 1],
+      [1, 0],
+      [0, -1],
+      [-1, 0],
+    ][sector];
+    const scale = sector ? 0.78 : 2;
+    search.searchParams.set(
+      "ll",
+      (lon + east * dx * 0.53).toFixed(5) +
+        "," +
+        (lat + north * dy * 0.53).toFixed(5),
+    );
+    search.searchParams.set(
+      "spn",
+      (scale * dx).toFixed(4) + "," + (scale * dy).toFixed(4),
+    );
+  }
+  const response = await fetch(search, {
+    headers: {
+      "Accept-Language": "ru",
+      "User-Agent": agent,
+      Accept: "text/html",
+    },
+    signal: AbortSignal.timeout(8500),
+  });
+  if (!response.ok || response.url.includes("showcaptcha"))
+    throw Error("unavailable");
+  const items = extractBusinesses(await response.text());
+  const elements = center
+    ? items.filter(
+        (x) =>
+          Math.hypot(
+            (x.lat - center.lat) / center.dy,
+            (x.lon - center.lon) / center.dx,
+          ) <= 1,
+      )
+    : items;
+  return {
+    elements,
+    area: city,
+    source: "yandex",
+    fetchedAt: new Date().toISOString(),
+    centered: !!center,
+  };
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -25,6 +135,10 @@ export default {
       !/^\w{1,20}=\w{1,36}$/.test(tag)
     )
       return error("Проверьте параметры поиска");
+    const ya = p.get("source") === "yandex",
+      term = p.get("term")?.trim();
+    if (ya && (!term || term.length > 65))
+      return error("Проверьте название ниши");
     const cache = caches.default;
     const previous = await cache.match(request);
     if (previous) return previous;
@@ -41,7 +155,7 @@ export default {
       if (Object.hasOwn(index, key)) {
         [lat, lon] = index[key];
         area = city;
-      } else {
+      } else if (!ya) {
         const places = await load(
           "https://photon.komoot.io/api/?limit=5&lang=default&q=" +
             encodeURIComponent(city),
@@ -62,16 +176,38 @@ export default {
 
     const dy = radius / 111,
       dx = dy / Math.cos((lat * Math.PI) / 180);
+    if (ya) {
+      const sector = Number(p.get("sector") || 0);
+      if (!Number.isInteger(sector) || sector < 0 || sector > 4)
+        return error("Неверный сектор");
+      try {
+        const data = await fromYandex(
+          city,
+          term,
+          Number.isFinite(lat) ? { lon, lat, dx, dy } : null,
+          sector,
+        );
+        const result = Response.json(data, {
+          headers: { "Cache-Control": "public, max-age=300" },
+        });
+        if (data.elements.length)
+          ctx.waitUntil(cache.put(request, result.clone()));
+        return result;
+      } catch {
+        return error(
+          "Яндекс Карты не отдали список компаний. Попробуйте позже или выберите OpenStreetMap.",
+          503,
+        );
+      }
+    }
     const bounds = [lat - dy, lon - dx, lat + dy, lon + dx]
       .map((x) => x.toFixed(5))
       .join(",");
-    const q = `[out:json][timeout:28];nwr["${k}"="${v}"]["name"](${bounds});out center 900;`;
+    const q = `[out:json][timeout:6];nwr["${k}"="${v}"]["name"](${bounds});out center 900;`;
 
     for (const [host, pointsOnly] of [
       ["maps.mail.ru/osm/tools/overpass", false],
-      ["overpass.private.coffee", false],
-      ["overpass-api.de", false],
-      ["maps.mail.ru/osm/tools/overpass", true],
+      ["overpass.private.coffee", true],
     ]) {
       try {
         const query = pointsOnly
@@ -82,7 +218,7 @@ export default {
             host +
             "/api/interpreter?data=" +
             encodeURIComponent(query),
-          pointsOnly ? 18000 : host.includes("mail.ru") ? 13000 : 9000,
+          5500,
         );
         if (data.remark || !data.elements) throw Error("remark");
         data.elements = data.elements
