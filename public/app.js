@@ -257,6 +257,11 @@ async function search(initial = false) {
       if (!r.ok) throw Error(data.message);
     }
     display(data, c, offline);
+    if (data.pointsOnly) {
+      id("alert").textContent =
+        "Карты перегружены. Показаны только точки без объектов, нанесённых контурами. Для полной выборки повторите поиск позже.";
+      id("alert").hidden = tab !== 0;
+    }
   } catch (e) {
     let note =
       e.message && /[а-я]/i.test(e.message)

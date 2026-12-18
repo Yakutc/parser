@@ -67,15 +67,22 @@ export default {
       .join(",");
     const q = `[out:json][timeout:28];nwr["${k}"="${v}"]["name"](${bounds});out center 900;`;
 
-    for (const host of [
-      "maps.mail.ru/osm/tools/overpass",
-      "overpass-api.de",
-      "overpass.private.coffee",
+    for (const [host, pointsOnly] of [
+      ["maps.mail.ru/osm/tools/overpass", false],
+      ["overpass.private.coffee", false],
+      ["overpass-api.de", false],
+      ["maps.mail.ru/osm/tools/overpass", true],
     ]) {
       try {
+        const query = pointsOnly
+          ? q.replace("nwr[", "node[").replace("out center", "out")
+          : q;
         const data = await load(
-          "https://" + host + "/api/interpreter?data=" + encodeURIComponent(q),
-          host.includes("mail.ru") ? 16000 : 12000,
+          "https://" +
+            host +
+            "/api/interpreter?data=" +
+            encodeURIComponent(query),
+          pointsOnly ? 18000 : host.includes("mail.ru") ? 13000 : 9000,
         );
         if (data.remark || !data.elements) throw Error("remark");
         data.elements = data.elements
@@ -87,8 +94,14 @@ export default {
           })
           .slice(0, 500);
         const result = Response.json(
-          { ...data, area, host },
-          { headers: { "Cache-Control": "public, max-age=3600" } },
+          { ...data, area, host, pointsOnly },
+          {
+            headers: {
+              "Cache-Control": pointsOnly
+                ? "public, max-age=300"
+                : "public, max-age=3600",
+            },
+          },
         );
         ctx.waitUntil(cache.put(request, result.clone()));
         return result;
