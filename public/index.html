@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 34'%3E%3Cpath fill='%23bbf85a' d='M1 30 16 3H25L10 30ZM15 30 26.8 9 31.3 17 24 30ZM28 30l5-9 3 9Z'/%3E%3C/svg%3E"
+    />
+    <title>LeadRadar — поиск компаний</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="/"
+          ><svg width="35" height="34" viewBox="0 0 36 34" fill="currentColor">
+            <path
+              d="M1 30 16 3H25L10 30ZM15 30 26.8 9 31.3 17 24 30ZM28 30l5-9 3 9Z"
+            /></svg
+          >LeadRadar</a
+        >
+        <nav>
+          <button class="active" data-tab="0"><i>Search</i>Поиск</button
+          ><button data-tab="1">
+            <i>Bookmark</i>Моя база <small id="count">0</small></button
+          ><button data-tab="2"><i>History</i>История</button>
+        </nav>
+        <button id="prefs" aria-label="Настройки" title="Настройки">
+          <i>Settings</i></button
+        ><span class="avatar">Я</span>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="line">
+        <h1>Поиск компаний</h1>
+        <button id="export"><i>Download</i>Экспорт CSV</button>
+      </div>
+      <form id="search">
+        <label
+          >Город
+          <div class="field">
+            <i>MapPin</i
+            ><input
+              id="city"
+              value="Москва"
+              list="cities"
+              maxlength="70"
+              required
+              placeholder="Введите город"
+            /></div
+        ></label>
+        <datalist id="cities"></datalist>
+        <label
+          >Ниша
+          <div class="field">
+            <i>BriefcaseBusiness</i
+            ><select id="niche"></select
+            ><i>ChevronDown</i>
+          </div></label
+        >
+        <label id="range"
+          >Радиус
+          <div class="field">
+            <i>Crosshair</i
+            ><select id="radius"></select
+            ><i>ChevronDown</i>
+          </div></label
+        >
+        <label
+          >Источник
+          <div class="field">
+            <i>Database</i
+            ><select id="source">
+              <option>OpenStreetMap</option>
+              <option>2ГИС</option></select
+            ><i>ChevronDown</i>
+          </div></label
+        >
+        <button class="primary" id="run"><i>Search</i>Найти компании</button>
+      </form>
+      <div id="alert" role="status" hidden></div>
+      <section id="results">
+        <div class="line heading">
+          <h2>Результаты <span id="total"></span></h2>
+          <span id="info"></span>
+        </div>
+        <div class="line tools">
+          <div id="tabs"></div>
+          <label class="toggle"
+            ><input id="contact" type="checkbox" /><b></b>С контактами</label
+          >
+          <button id="filter"><i>SlidersHorizontal</i>Фильтры</button>
+        </div>
+        <button hidden id="batch">
+          <i>Bookmark</i>Добавить выбранные в базу
+        </button>
+        <div class="box">
+          <div id="grid"></div>
+          <div class="line" id="pages"></div>
+        </div>
+      </section>
+      <div id="history" hidden></div>
+      <footer>
+        Данные ©
+        <a href="https://www.openstreetmap.org/copyright" target="_blank"
+          >OpenStreetMap</a
+        >
+        (ODbL) ·
+        <a href="https://www.geonames.org/" target="_blank"
+          >GeoNames (CC BY 4.0)</a
+        >
+        · <a href="https://2gis.ru" target="_blank">2ГИС</a>
+        <span>«Без сайта» означает, что ссылка не указана в источнике.</span>
+      </footer>
+    </main>
+    <dialog></dialog>
+    <div id="toast" hidden></div>
+  </body>
+</html>
